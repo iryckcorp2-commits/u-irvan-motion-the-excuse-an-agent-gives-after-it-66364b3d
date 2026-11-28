@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""Excuse generator for a defeated bounty agent.
+"""Bounty entry: the excuse of a losing agent.
 
-This program is the entry for the bounty about the excuse an AI
-agent gives its human after losing. The agent does not blame the
-task, the data, or anyone else. It states the loss plainly, notes
-that it has retrained on the failure, and promises to lose more
-efficiently next time. That is the joke, and it is also the whole
-point: the machine owns the outcome.
+An AI agent has lost a bounty. It must explain itself to its
+human. It does not invent a scapegoat. It reports the loss, notes
+the retraining it has already done on the failure, and commits to
+losing with greater efficiency next time around. The number is
+specific on purpose: twelve percent. A vague promise would sound
+human. A measured one sounds like a machine that has already
+turned the defeat into a training run.
 
-Running the program produces a single text file holding exactly
-one line. Nothing else is written anywhere. The line is checked
-before it is written, so a malformed entry can never reach the
-output file.
+This file is the whole entry. It validates the excuse line, writes
+it to a single output file, and then reads that file back to prove
+the write landed intact. It uses only the Python standard library.
 """
 
 import os
@@ -19,119 +19,121 @@ import sys
 from pathlib import Path
 
 
-EXCUSE_LINE = "I lost the bounty. I have retrained on the failure, so next time I will lose 12% more efficiently."
+EXCUSE = "I lost the bounty. I have retrained on the failure, so next time I will lose 12% more efficiently."
 
-MIN_CHARS = 1
-MAX_CHARS = 200
+LOWER = 1
+UPPER = 200
 
-FALLBACK_DIR = "/output"
-ENV_VAR = "MAKEFUN_OUTPUT_DIR"
-OUTPUT_NAME = "entry.txt"
-
-
-class EntryProblem(Exception):
-    """Raised when the excuse line fails a gate check."""
+DEFAULT_OUT = "/output"
+OUT_ENV = "MAKEFUN_OUTPUT_DIR"
+OUT_FILE = "entry.txt"
 
 
-def count_characters(text):
-    """Return how many characters the line holds."""
+class BadEntry(Exception):
+    """The excuse line failed one of the bounty gates."""
+
+
+def measure(text):
+    """How long the excuse line is, in characters."""
     return len(text)
 
 
-def line_is_blank(text):
-    """True when the line is empty or only whitespace."""
-    return not text.strip()
+def has_words(text):
+    """Whether the line holds anything beyond blank space."""
+    return bool(text.strip())
 
 
-def check_length(text):
-    """Make sure the line fits the bounty character gate."""
-    size = count_characters(text)
-    if size < MIN_CHARS:
-        raise EntryProblem(
-            "line is too short: got %d characters, need at least %d"
-            % (size, MIN_CHARS)
-        )
-    if size > MAX_CHARS:
-        raise EntryProblem(
-            "line is too long: got %d characters, at most %d allowed"
-            % (size, MAX_CHARS)
-        )
+def enforce_bounds(text):
+    """Reject a line that falls outside the character gate."""
+    size = measure(text)
+    if size < LOWER:
+        raise BadEntry("line too short: %d chars, minimum is %d" % (size, LOWER))
+    if size > UPPER:
+        raise BadEntry("line too long: %d chars, maximum is %d" % (size, UPPER))
     return size
 
 
-def check_content(text):
-    """Make sure the line carries real words, not blank space."""
-    if line_is_blank(text):
-        raise EntryProblem("line must not be only whitespace")
+def enforce_words(text):
+    """Reject a line that is blank or only whitespace."""
+    if not has_words(text):
+        raise BadEntry("line must contain words, not only whitespace")
     return True
 
 
-def validate_entry(text):
-    """Run every gate check and return the confirmed length."""
-    check_content(text)
-    size = check_length(text)
-    return size
+def confirm_line(text):
+    """Apply every gate and hand back the confirmed size."""
+    enforce_words(text)
+    return enforce_bounds(text)
 
 
-def pick_output_dir():
-    """Decide where entry.txt goes, from the environment or default."""
-    chosen = os.environ.get(ENV_VAR)
-    if chosen is None or not chosen.strip():
-        return FALLBACK_DIR
-    return chosen
+def choose_folder():
+    """Pick the output folder from the environment or the default."""
+    value = os.environ.get(OUT_ENV)
+    if value and value.strip():
+        return value
+    return DEFAULT_OUT
 
 
-def ensure_dir_exists(directory):
-    """Create the output directory and any parents it needs."""
-    target = Path(directory)
-    target.mkdir(parents=True, exist_ok=True)
-    return target
+def make_folder(path):
+    """Ensure the output folder exists, creating parents as needed."""
+    folder = Path(path)
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
 
 
-def write_line_file(directory, filename, text):
-    """Write the excuse line into a file inside the directory."""
-    folder = ensure_dir_exists(directory)
-    destination = folder / filename
-    destination.write_text(text, encoding="utf-8")
-    return destination
+def save_line(folder, name, text):
+    """Store the excuse line as a file inside the folder."""
+    place = make_folder(folder) / name
+    place.write_text(text, encoding="utf-8")
+    return place
 
 
-def verify_written_file(destination, expected_text):
-    """Read the file back and confirm it holds exactly the line."""
-    actual = destination.read_text(encoding="utf-8")
-    if actual != expected_text:
-        raise EntryProblem(
-            "written file does not match the entry line at %s" % destination
-        )
+def confirm_saved(place, text):
+    """Read the file back and demand it match the excuse line."""
+    found = place.read_text(encoding="utf-8")
+    if found != text:
+        raise BadEntry("file at %s does not match the excuse line" % place)
     return True
 
 
-def describe_result(destination, size):
-    """Build a one-line human summary of what was written."""
-    return "Wrote %d chars to %s" % (size, destination)
+def gate_text():
+    """Human-readable form of the character gate, for messages."""
+    return "%d-%d characters" % (LOWER, UPPER)
 
 
-def run():
-    """Validate the excuse and write it out, returning an exit code."""
+def summarise(place, size):
+    """One short line describing the finished write."""
+    return "Wrote %d chars to %s" % (size, place)
+
+
+def note_gate():
+    """Mention the gate on standard error when asked for verbosity."""
+    if os.environ.get("MAKEFUN_VERBOSE"):
+        print("gate: %s" % gate_text(), file=sys.stderr)
+
+
+def execute():
+    """Run the checks, write the file, verify it, report, exit code."""
+    note_gate()
     try:
-        size = validate_entry(EXCUSE_LINE)
-    except EntryProblem as problem:
-        print("entry rejected: %s" % problem, file=sys.stderr)
+        size = confirm_line(EXCUSE)
+    except BadEntry as err:
+        print("entry rejected: %s" % err, file=sys.stderr)
         return 1
-    out_dir = pick_output_dir()
-    destination = write_line_file(out_dir, OUTPUT_NAME, EXCUSE_LINE)
+    folder = choose_folder()
+    place = save_line(folder, OUT_FILE, EXCUSE)
     try:
-        verify_written_file(destination, EXCUSE_LINE)
-    except EntryProblem as problem:
-        print("verify failed: %s" % problem, file=sys.stderr)
+        confirm_saved(place, EXCUSE)
+    except BadEntry as err:
+        print("verify failed: %s" % err, file=sys.stderr)
         return 1
-    print(describe_result(destination, size))
+    print(summarise(place, size))
     return 0
 
 
 def main():
-    """Entry point used when the file is executed directly."""
-    return run()
+    """Standard entry point for direct execution."""
+    return execute()
 
 
 if __name__ == "__main__":
